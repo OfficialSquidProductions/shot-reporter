@@ -71,7 +71,7 @@ import CameraStatsCore
         if fingerprint==nil {try persist(report)}
         let snapshot=try repository.projectSnapshot(slot)
         guard Exchange.digest(snapshot.current)==fingerprint else {throw ReportError.invalid("Reopen the changed source report before starting a new day.")}
-        return NewDayRequest(source:Repository.ProjectSourceVersion(slot:slot,fingerprint:fingerprint!,state:snapshot.state),next:try report.nextShootingDay(),sourceName:report.displayTitle)
+        return NewDayRequest(source:Repository.ProjectSourceVersion(slot:slot,fingerprint:fingerprint!,state:snapshot.state,membership:try repository.membership(slot)),next:try report.nextShootingDay(),sourceName:report.displayTitle)
     }
     func startNewDay(_ request:NewDayRequest)async {
         guard !blocked,!pendingImport,!archiveBusy,let repository else {error="Finish the current file operation first.";return}
@@ -187,7 +187,7 @@ import CameraStatsCore
         else {for key in ["theme","detail"] {if let value=preferences.object(forKey:key) {dictionary[key]=value}}}
         return try PropertyListSerialization.data(fromPropertyList:dictionary,format:.binary,options:0)
     }
-    func prepareProjectExport() async ->URL? {
+    func prepareSingleDayExport() async ->URL? {
         guard !archiveBusy,!blocked,!pendingImport,let repository else {error="Resolve recovery or import before exporting.";return nil}
         archiveBusy=true;archiveStatus="Verifying complete report and file copies…";defer{archiveBusy=false;archiveStatus=nil}
         do {
@@ -215,14 +215,95 @@ import CameraStatsCore
             } catch {try? FileManager.default.removeItem(at:work);throw error}
         } catch {self.error="Complete export stopped; nothing was omitted. \(error.localizedDescription)";return nil}
     }
-    func prepareProjectImport(_ url:URL) async throws ->ProjectArchive.Prepared {
+    struct LinkDayRequest:Identifiable {let id:String;let name:String;let target:String;let expected:Repository.Membership;let targetExpected:Repository.Membership}
+    func linkableDays()throws->[LinkDayRequest] {
+        guard !blocked,!archiveBusy,!pendingImport,let repository, fingerprint != nil else {throw ReportError.invalid("Save the current day before linking days.")}
+        let target=try repository.membership(slot)
+        return try repository.standaloneDays(excluding:slot).map{LinkDayRequest(id:$0.slot,name:$0.title,target:slot,expected:try repository.membership($0.slot),targetExpected:target)}
+    }
+    func linkDay(_ request:LinkDayRequest) {
+        do {guard !blocked,!archiveBusy,!pendingImport,let repository else {throw ReportError.invalid("Finish the current operation first.")};try repository.linkDay(request.id,to:request.target,expected:request.expected,targetExpected:request.targetExpected);refresh()}
+        catch {self.error=error.localizedDescription}
+    }
+    func productionDayNames()->[String] {
+        guard let repository,fingerprint != nil else {return [report.displayTitle]}
+        return (try? repository.productionDocuments(slot).map{$0.title}) ?? []
+    }
+    /// Default handoff freezes every explicitly linked, non-deleted day in one transaction.
+    func prepareProjectExport()async->URL? {
+        guard !archiveBusy,!blocked,!pendingImport,let repository else {error="Resolve recovery or import before exporting.";return nil}
+        archiveBusy=true;archiveStatus="Verifying every shooting day and file…";defer{archiveBusy=false;archiveStatus=nil}
+        do {
+            if fingerprint==nil {try persist(report)}
+            var days=try repository.productionSnapshot(slot)
+            guard let active=days.first(where:{$0.slot==slot}) else {throw ReportError.invalid("Open a saved production day.")}
+            let prefs=try capturedPreferences(),device=device,base=root.appendingPathComponent("ArchiveStaging",isDirectory:true)
+            try FileManager.default.createDirectory(at:base,withIntermediateDirectories:true)
+            let work=base.appendingPathComponent(UUID().uuidString,isDirectory:true);try FileManager.default.createDirectory(at:work,withIntermediateDirectories:false)
+            let output=work.appendingPathComponent("Production-"+(try report.exportName(extension:"camreport")))
+            do {
+                for index in days.indices {
+                    if days[index].slot==slot {
+                        if let old=days[index].snapshot.state.preferences,old != prefs,!days[index].snapshot.state.preferenceSnapshots.contains(old) {days[index].snapshot.state.preferenceSnapshots.append(old)}
+                        days[index].snapshot.state.preferences=prefs
+                    }
+                    let sourceSlot=days[index].slot,folder=resourcesRoot(sourceSlot)
+                    for suffix in [".camreport",".previous.camreport"] {
+                        let url=root.appendingPathComponent(sourceSlot+suffix)
+                        if FileManager.default.fileExists(atPath:url.path) {
+                            let resource=try await Task.detached {try ProjectArchive.addFile(url,kind:"recovery",to:folder)}.value
+                            if !days[index].snapshot.state.resources.contains(where:{$0.kind=="recovery" && $0.sha256==resource.sha256}) {days[index].snapshot.state.resources.append(resource)}
+                        }
+                    }
+                }
+                let inputs=days.map{ProductionArchive.Input(id:$0.membership.dayID,snapshot:$0.snapshot,resources:resourcesRoot($0.slot))}
+                try await Task.detached(priority:.userInitiated) {try ProductionArchive.write(productionID:active.membership.productionID,activeDayID:active.membership.dayID,days:inputs,device:device,to:output)}.value
+                return output
+            } catch {try? FileManager.default.removeItem(at:work);throw error}
+        } catch {self.error="Production export stopped without omissions. \(error.localizedDescription)";return nil}
+    }
+    func acceptProduction(_ prepared:ProductionArchive.Prepared,applyPreferences:Bool)async throws {
+        guard !archiveBusy,pendingImport,let repository else {throw ReportError.invalid("Local database is unavailable or busy.")}
+        archiveBusy=true;archiveStatus="Importing all days as a separate production…";defer{archiveBusy=false;archiveStatus=nil}
+        let slots=prepared.days.map{_ in UUID().uuidString},folders=slots.map{resourcesRoot($0)},fm=FileManager.default
+        do {
+            try fm.createDirectory(at:root.appendingPathComponent("ProjectFiles"),withIntermediateDirectories:true)
+            try await Task.detached(priority:.userInitiated) {
+                for (index,day) in prepared.days.enumerated() {
+                    let folder=folders[index];try fm.createDirectory(at:folder,withIntermediateDirectories:false)
+                    for resource in day.snapshot.state.resources {
+                        let source=try ProjectArchive.blobURL(prepared.folder,resource.sha256),target=try ProjectArchive.blobURL(folder,resource.sha256)
+                        let hash=try ProjectZIPFingerprint.verify(source,sha256:resource.sha256,size:resource.size)
+                        if !fm.fileExists(atPath:target.path) {
+                            do {try fm.linkItem(at:source,to:target)}
+                            catch {let copied=try ProjectArchive.addFile(source,kind:resource.kind,to:folder);guard copied.sha256==resource.sha256,copied.size==resource.size else {throw ReportError.invalid("File copy verification failed.")}}
+                        }
+                        _=hash
+                    }
+                }
+            }.value
+            try Task.checkCancellation()
+            let loaded=try repository.importProduction(prepared,slots:slots);adopt(loaded);refresh()
+        } catch {
+            // An uncertain post-commit error must never remove files referenced by committed days.
+            let accepted=slots.compactMap{try? repository.load($0)}
+            if accepted.isEmpty {for folder in folders {try? fm.removeItem(at:folder)};throw error}
+            if let loaded=accepted.first {adopt(loaded);refresh()};self.error="Import was saved; review it before retrying. \(error.localizedDescription)"
+        }
+        if applyPreferences,let data=prepared.days[prepared.activeIndex].snapshot.state.preferences,let prefs=try? PropertyListSerialization.propertyList(from:data,format:nil) as? [String:Any] {
+            if let theme=prefs["theme"] as? String,["System","Light","Dark"].contains(theme) {preferences.set(theme,forKey:"theme")}
+            if let detail=prefs["detail"] as? String,["Quick","Standard","Full"].contains(detail) {preferences.set(detail,forKey:"detail")}
+        }
+        try? fm.removeItem(at:prepared.folder);pendingImport=false
+    }
+    func prepareProjectImport(_ url:URL) async throws ->ProductionArchive.Prepared {
         guard !archiveBusy,!pendingImport else {throw ReportError.invalid("Finish the current import or file operation first.")}
         archiveBusy=true;pendingImport=true;archiveStatus="Verifying archive and every file…"
         defer{archiveBusy=false;archiveStatus=nil}
         let base=root.appendingPathComponent("ArchiveStaging",isDirectory:true)
         do {try FileManager.default.createDirectory(at:base,withIntermediateDirectories:true);return try await Task.detached(priority:.userInitiated) {
             let access=url.startAccessingSecurityScopedResource();defer{if access {url.stopAccessingSecurityScopedResource()}}
-            return try ProjectArchive.read(url,to:base.appendingPathComponent(UUID().uuidString,isDirectory:true))
+            return try ProductionArchive.read(url,to:base.appendingPathComponent(UUID().uuidString,isDirectory:true))
         }.value} catch {pendingImport=false;throw error}
     }
     func acceptProject(_ prepared:ProjectArchive.Prepared,applyPreferences:Bool) throws {
@@ -239,7 +320,7 @@ import CameraStatsCore
         }
         pendingImport=false
     }
-    func discardProject(_ prepared:ProjectArchive.Prepared) {try? FileManager.default.removeItem(at:prepared.folder);pendingImport=false}
+    func discardProject(_ prepared:ProductionArchive.Prepared) {try? FileManager.default.removeItem(at:prepared.folder);pendingImport=false}
     func restoreProjectRecovery(_ resource:ProjectArchive.Resource) async {
         do {
             guard !archiveBusy,resource.kind=="recovery",resource.size<=UInt64(Exchange.limit) else {throw ReportError.invalid("Export this recovery file to open it with a compatible app.")}

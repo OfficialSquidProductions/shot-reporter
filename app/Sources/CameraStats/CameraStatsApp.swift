@@ -65,7 +65,7 @@ struct Workspace: View {
     @AppStorage("theme") var theme = "System"
     @State private var importing = false
     @State private var pending: ImportReview?
-    @State private var completeImport:ProjectArchive.Prepared?
+    @State private var completeImport:ProductionArchive.Prepared?
     @State private var applyImportedPreferences=true
     @State private var addingFiles=false
     @State private var fileCategory="attachment"
@@ -85,10 +85,12 @@ struct Workspace: View {
     @State private var reportToDelete: Store.DeletionRequest?
     @State private var trashToClear:Store.TrashRequest?
     @State private var nextDay:Store.NewDayRequest?
+    @State private var linkDay:Store.LinkDayRequest?
     @Environment(\.scenePhase) private var scenePhase
     private var diagnostics:DiagnosticsCenter {DiagnosticsCenter.shared}
     var scheme:ColorScheme? { theme == "Dark" ? .dark : theme == "Light" ? .light : nil }
-    var body: some View {
+    var body: some View { dialogs }
+    var navigation:some View {
         Group {
             #if os(macOS)
             NavigationSplitView {
@@ -121,6 +123,8 @@ struct Workspace: View {
             }
             #endif
         }.tint(Color("AccentColor")).preferredColorScheme(scheme).background(Color("Canvas"))
+    }
+    var operations:some View { navigation
         .onOpenURL { readImport($0) }
         .onChange(of:scenePhase) {_,phase in if phase == .active {store.cleanupExpiredTrash()}}
         .onReceive(Timer.publish(every:3600,on:.main,in:.common).autoconnect()) {_ in store.cleanupExpiredTrash()}
@@ -129,6 +133,9 @@ struct Workspace: View {
         #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for:.reportBugRequested)) {_ in showingSupport=true}
         #endif
+        .confirmationDialog("Link this saved day?",isPresented:Binding(get:{linkDay != nil},set:{if !$0 {linkDay=nil}}),presenting:linkDay) {request in
+            Button("Link \(request.name)") {store.linkDay(request);linkDay=nil}
+        } message: {request in Text("Adds \(request.name) to the open production. Its report bytes stay unchanged. This is an explicit link, independent of the title.")}
         .fileImporter(isPresented:$importing,allowedContentTypes:[.camreport],allowsMultipleSelection:false) { result in
             do { if let url = try result.get().first { readImport(url) } } catch { store.error = error.localizedDescription }
         }
@@ -144,6 +151,8 @@ struct Workspace: View {
             do {let urls=try result.get();let kind=fileCategory;Task {await store.addProjectFiles(urls,kind:kind)}} catch {store.error=error.localizedDescription}
         }
         .overlay {if store.archiveBusy {VStack(spacing:12) {ProgressView();Text(store.archiveStatus ?? "Verifying files…").font(.callout);Text("Keep Shot Reporter open until this finishes.").font(.caption)}.padding(24).background(.regularMaterial,in:RoundedRectangle(cornerRadius:12)).accessibilityElement(children:.combine)}}
+    }
+    var dialogs:some View { operations
         .confirmationDialog("Delete report?",isPresented:Binding(get:{reportToDelete != nil},set:{if !$0 {reportToDelete=nil}}),titleVisibility:.visible,presenting:reportToDelete) { request in
             Button("Delete Report",role:.destructive) {store.deleteReport(request);reportToDelete=nil}
             Button("Cancel",role:.cancel) {reportToDelete=nil}
@@ -350,10 +359,16 @@ struct Workspace: View {
             }
             Section("Report handoff") {
                 status; Text("Device: \(store.device) · report revision \(store.report.revision) · last file export \(store.lastExportedRevision.map{ "r\($0)" } ?? "none")").font(.caption)
+                Text("Production days in export order:").font(.caption)
+                ForEach(Array(store.productionDayNames().enumerated()),id:\.offset) {index,name in Text("\(index+1). \(name)")}
+                Menu("Link an existing saved day…") {
+                    ForEach((try? store.linkableDays()) ?? []) {day in Button(day.name) {linkDay=day}}
+                }
                 Button("Save As .camreport") {Task {if let url=await store.prepareProjectExport() {saveArchive(url)}}}
+                Button("Export this day only with files (older app)…") {Task {if let url=await store.prepareSingleDayExport() {saveArchive(url)}}}
                 Button("Export report data only (legacy compatibility)…") {export(.camreport,"camreport") {try Exchange.export(store.report,device:store.device)}}
                 Button("Import Save…") { importing = true }
-                Text("Save As .camreport bundles this complete open report, all files added below, app preferences, the previous local snapshot and known legacy recovery copies. Other saved reports are separate. Media filenames typed in takes do not grant access to files: add those files below before exporting. Both devices need this version or later. Legacy export contains report data only and is limited to 32 MiB. A saved file is not proof of receipt.").font(.caption)
+                Text("Save As .camreport includes every explicitly linked production day in the order shown, with each day’s added media, attachments, preferences and recovery snapshots. Start New Day links automatically. Link older days explicitly above; matching titles never link reports. Recently Deleted days are excluded: restore them first if needed. Add media files in each day; typed filenames do not include file contents. Both devices need this version for production archives. Older single-day archives remain supported.").font(.caption)
                 Button("Restore previous local snapshot as separate report") { Task {await store.restore()} }
             }
             Section("Files in this report") {
@@ -412,26 +427,29 @@ struct Workspace: View {
         if success,let slot=item.slot,let revision=item.revision {AppProfile.preferences.set(revision,forKey:"exported-"+slot)}
         try? FileManager.default.removeItem(at:item.url.deletingLastPathComponent())
     }
-    func completeImportSheet(_ item:ProjectArchive.Prepared)->some View {
+    func completeImportSheet(_ item:ProductionArchive.Prepared)->some View {
         NavigationStack {
             List {
-                Section("Complete open report") {
+                Section("Complete production · \(item.days.count) day(s)") {
                     Text(item.report.displayTitle)
-                    Text("Revision \(item.report.revision) · \(item.report.entries.count) takes · \(item.manifest.device)")
-                    Text("\(item.snapshot.state.resources.filter{$0.kind=="media"}.count) media · \(item.snapshot.state.resources.filter{$0.kind=="attachment"}.count) attachments · \(item.snapshot.state.resources.filter{$0.kind=="recovery"}.count + (item.snapshot.previous == nil ? 0:1)) recovery copies")
                     Text(ByteCountFormatter.string(fromByteCount:Int64(item.totalBytes),countStyle:.file))
-                    Text("Every payload passed CRC and SHA-256 checks. This file contains one open report. Reports with the same identity or title stay as separate local copies; no existing report is replaced or merged.").font(.caption)
+                    Text("Every file passed CRC and SHA-256 verification. All days import together as a separate production copy. Existing reports are never overwritten or merged.").font(.caption)
+                }
+                ForEach(Array(item.days.enumerated()),id:\.offset) {index,day in
+                    Section("\(index+1). \(day.report.displayTitle)") {
+                        Text("Revision \(day.report.revision) · \(day.report.entries.count) takes")
+                        ForEach(day.snapshot.state.resources) {r in Text("\(r.kind.capitalized): \(r.name)")}
+                    }
                 }
                 Section("Preferences") {
                     Toggle("Apply appearance and detail preferences",isOn:$applyImportedPreferences)
                     Text("The complete preference snapshot travels with the report for re-export. Appearance and detail are portable; updater, account, security and other device settings are retained as archive data and are never activated by an import.").font(.caption)
                 }
-                Section("Included files") {ForEach(item.snapshot.state.resources) {r in Text("\(r.kind.capitalized): \(r.name)")}}
-                Button("Open as separate editable report") {
-                    do {try store.acceptProject(item,applyPreferences:applyImportedPreferences);selected=nil;completeImport=nil}
+                Button("Import as separate production") {Task {
+                    do {try await store.acceptProduction(item,applyPreferences:applyImportedPreferences);selected=nil;completeImport=nil}
                     catch {store.error=error.localizedDescription}
-                }.buttonStyle(.borderedProminent)
-            }.navigationTitle("Verified import").toolbar {Button("Cancel") {store.discardProject(item);completeImport=nil}}
+                }}.buttonStyle(.borderedProminent).disabled(store.archiveBusy)
+            }.navigationTitle("Verified import").toolbar {Button("Cancel") {store.discardProject(item);completeImport=nil}.disabled(store.archiveBusy)}
         }.interactiveDismissDisabled().frame(minWidth:320,minHeight:450)
     }
     func export(_ type:UTType,_ ext:String,_ data:() throws ->Data) { do { exportType = type; exportName = try store.report.exportName(extension:ext); exportFile = ExportFile(data:try data()); exporting = true } catch {store.error = error.localizedDescription} }

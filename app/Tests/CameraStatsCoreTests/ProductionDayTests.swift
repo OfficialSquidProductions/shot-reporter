@@ -68,7 +68,7 @@ final class ProductionDayTests:XCTestCase {
         XCTAssertNil(store.error);XCTAssertNotEqual(store.slot,oldSlot);XCTAssertNotEqual(store.report.id,original.id);XCTAssertEqual(store.report.values["day"],"2");XCTAssertEqual(store.report.values["director"],"Updated crew");XCTAssertTrue(store.report.entries.isEmpty)
         XCTAssertEqual(store.projectState.resources.count,1);XCTAssertEqual(store.projectState.resources.first?.kind,"attachment");XCTAssertEqual(try repo.projectSnapshot(oldSlot),before)
         XCTAssertEqual(store.documents.count,2);XCTAssertTrue(store.documents.contains{$0.1.contains("Day 1")});XCTAssertTrue(store.documents.contains{$0.1.contains("Day 2")})
-        let returned=await store.prepareProjectExport();let prepared=try ProjectArchive.read(try XCTUnwrap(returned),to:root.appendingPathComponent("verify"));XCTAssertEqual(prepared.report,store.report);XCTAssertTrue(prepared.snapshot.state.resources.contains{$0.kind=="attachment"});XCTAssertFalse(prepared.snapshot.state.resources.contains{$0.kind=="media"})
+        let returned=await store.prepareSingleDayExport();let prepared=try ProjectArchive.read(try XCTUnwrap(returned),to:root.appendingPathComponent("verify"));XCTAssertEqual(prepared.report,store.report);XCTAssertTrue(prepared.snapshot.state.resources.contains{$0.kind=="attachment"});XCTAssertFalse(prepared.snapshot.state.resources.contains{$0.kind=="media"})
         store.select(oldSlot);XCTAssertEqual(store.report,original);XCTAssertEqual(store.projectState.resources.count,2)
     }
     @MainActor func testStaleNewDayRequestAndRollbackNeverAlterSource()async throws {

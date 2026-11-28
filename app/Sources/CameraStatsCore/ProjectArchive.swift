@@ -76,9 +76,19 @@ public enum ProjectArchive {
         return Resource(name:source.lastPathComponent,kind:kind,sha256:hash.sha256,size:hash.size)
     }
     public static func write(_ snapshot:Snapshot,resources:URL,device:String,to destination:URL)throws {
-        try validate(snapshot.state);_=try Exchange.read(snapshot.current);if let previous=snapshot.previous {_=try Exchange.read(previous)}
         let fm=FileManager.default,parent=destination.deletingLastPathComponent(),work=parent.appendingPathComponent(".archive-"+UUID().uuidString,isDirectory:true)
         try fm.createDirectory(at:work,withIntermediateDirectories:false);defer{try? fm.removeItem(at:work)}
+        let staged=try stage(snapshot,resources:resources,device:device,work:work)
+        let manifest=staged.manifest
+        let bytes=try Exchange.encoder().encode(manifest);guard bytes.count<=metadataLimit else {throw ReportError.invalid("Project manifest exceeds 8 MiB.")}
+        let metadata=work.appendingPathComponent("manifest.json");try bytes.write(to:metadata,options:.atomic)
+        let all=[ProjectZIP.Input(name:"manifest.json",url:metadata,fingerprint:try ProjectZIP.fingerprint(metadata))]+staged.inputs.values.sorted{$0.name<$1.name}
+        var total:UInt64=98;for input in all {total=try ProjectZIP.add(total,try ProjectZIP.add(input.fingerprint.size,UInt64(128+input.name.utf8.count*2)))}
+        try checkSpace(at:parent,bytes:total);try ProjectZIP.write(all,to:destination)
+    }
+    /// Register snapshots and verified file references without copying large media.
+    static func stage(_ snapshot:Snapshot,resources:URL,device:String,work:URL)throws->(manifest:Manifest,inputs:[String:ProjectZIP.Input]) {
+        try validate(snapshot.state);_=try Exchange.read(snapshot.current);if let previous=snapshot.previous {_=try Exchange.read(previous)}
         var inputs:[String:ProjectZIP.Input]=[:]
         func register(_ url:URL,expected:Resource?=nil)throws->String {
             let f=try ProjectZIP.fingerprint(url)
@@ -97,11 +107,7 @@ public enum ProjectArchive {
             else {_=try register(blobURL(resources,resource.sha256),expected:resource)}
         }
         let manifest=Manifest(device:device,current:current,previous:previous,state:state,blobs:inputs.values.map{Blob(sha256:$0.fingerprint.sha256,size:$0.fingerprint.size)}.sorted{$0.sha256<$1.sha256})
-        let bytes=try Exchange.encoder().encode(manifest);guard bytes.count<=metadataLimit else {throw ReportError.invalid("Project manifest exceeds 8 MiB.")}
-        let metadata=work.appendingPathComponent("manifest.json");try bytes.write(to:metadata,options:.atomic)
-        let all=[ProjectZIP.Input(name:"manifest.json",url:metadata,fingerprint:try ProjectZIP.fingerprint(metadata))]+inputs.values.sorted{$0.name<$1.name}
-        var total:UInt64=98;for input in all {total=try ProjectZIP.add(total,try ProjectZIP.add(input.fingerprint.size,UInt64(128+input.name.utf8.count*2)))}
-        try checkSpace(at:parent,bytes:total);try ProjectZIP.write(all,to:destination)
+        return (manifest,inputs)
     }
     /// Verify every byte before returning a preview; destination must be a new private directory.
     public static func read(_ archive:URL,to folder:URL)throws->Prepared {
@@ -118,12 +124,16 @@ public enum ProjectArchive {
         try checkSpace(at:folder.deletingLastPathComponent(),bytes:total);try fm.createDirectory(at:folder,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
         var finished=false;defer{if !finished {try? fm.removeItem(at:folder)}}
         for blob in manifest.blobs {try ProjectZIP.copy(index["payloads/"+blob.sha256]!,from:archive,to:blobURL(folder,blob.sha256),expectedSHA256:blob.sha256)}
+        let prepared=try assemble(manifest,folder:folder);finished=true;return prepared
+    }
+    static func assemble(_ manifest:Manifest,folder:URL)throws->Prepared {
+        let fm=FileManager.default
         func snapshotBytes(_ hash:String)throws->Data {let url=try blobURL(folder,hash);guard (try fm.attributesOfItem(atPath:url.path)[.size] as? NSNumber)?.intValue ?? Int.max <= Exchange.limit else {throw ReportError.invalid("A report snapshot exceeds 32 MiB.")};let data=try Data(contentsOf:url);_=try Exchange.read(data);return data}
         let current=try snapshotBytes(manifest.current),previous=try manifest.previous.map{try snapshotBytes($0)},report=try Exchange.read(current).report
         var state=manifest.state
         for (name,bytes) in [("Imported report snapshot.camreport",Optional(current)),("Imported previous snapshot.camreport",previous)] {
             if let bytes {let hash=Exchange.digest(bytes);if !state.resources.contains(where:{$0.kind=="recovery" && $0.sha256==hash}) {state.resources.append(Resource(name:name,kind:"recovery",sha256:hash,size:UInt64(bytes.count)))}}
         }
-        try validate(state);finished=true;return Prepared(folder:folder,manifest:manifest,snapshot:Snapshot(current:current,previous:previous,state:state),report:report)
+        try validate(state);return Prepared(folder:folder,manifest:manifest,snapshot:Snapshot(current:current,previous:previous,state:state),report:report)
     }
 }

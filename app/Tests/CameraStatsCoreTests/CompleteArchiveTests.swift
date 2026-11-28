@@ -68,10 +68,10 @@ final class CompleteArchiveTests:XCTestCase {
         let suite="ShotReporterTest-prefs-"+UUID().uuidString,prefs=UserDefaults(suiteName:suite)!;defer{prefs.removePersistentDomain(forName:suite)}
         prefs.set("Light",forKey:"theme");prefs.set("https://trusted.example/",forKey:"SUFeedURL")
         let store=Store(root:root.appendingPathComponent("mac"),preferences:prefs,preferencesDomain:suite);store.open(Report());let originalSlot=store.slot
-        let prepared=try await store.prepareProjectImport(archive);try store.acceptProject(prepared,applyPreferences:true)
+        let prepared=try await store.prepareProjectImport(archive);try await store.acceptProduction(prepared,applyPreferences:true)
         XCTAssertNil(store.error);XCTAssertEqual(store.documents.count,2);XCTAssertNotEqual(store.slot,originalSlot);XCTAssertEqual(store.report,.fullHandoffFixture());XCTAssertEqual(prefs.string(forKey:"theme"),"Dark");XCTAssertEqual(prefs.string(forKey:"detail"),"Full");XCTAssertEqual(prefs.string(forKey:"SUFeedURL"),"https://trusted.example/")
         XCTAssertEqual(store.projectState.resources.count,4);store.change{$0.values["title"]="Edited on Mac"};await store.restore();XCTAssertEqual(store.projectState.resources.count,4);XCTAssertEqual(store.report,.fullHandoffFixture())
-        let exported=await store.prepareProjectExport();let reexport=try XCTUnwrap(exported),verified=try ProjectArchive.read(reexport,to:root.appendingPathComponent("verify"));XCTAssertEqual(verified.report,.fullHandoffFixture());XCTAssertTrue(FileManager.default.fileExists(atPath:original.path))
+        let exported=await store.prepareSingleDayExport();let reexport=try XCTUnwrap(exported),verified=try ProjectArchive.read(reexport,to:root.appendingPathComponent("verify"));XCTAssertEqual(verified.report,.fullHandoffFixture());XCTAssertTrue(FileManager.default.fileExists(atPath:original.path))
         store.select(originalSlot);XCTAssertTrue(store.projectState.resources.isEmpty)
     }
     @MainActor func testCancelImportAndTrashLeaveActiveFilesAndSourcesIntact()async throws {
@@ -79,7 +79,7 @@ final class CompleteArchiveTests:XCTestCase {
         let (snapshot,files,original)=try fixture(source),archive=source.appendingPathComponent("whole.camreport");try ProjectArchive.write(snapshot,resources:files,device:"QA",to:archive)
         let store=Store(root:root.appendingPathComponent("local"),preferences:UserDefaults(suiteName:UUID().uuidString)!);store.open(Report())
         let cancelled=try await store.prepareProjectImport(archive);store.discardProject(cancelled);XCTAssertEqual(store.documents.count,1);XCTAssertFalse(FileManager.default.fileExists(atPath:cancelled.folder.path))
-        let prepared=try await store.prepareProjectImport(archive);try store.acceptProject(prepared,applyPreferences:false);let importedSlot=store.slot
+        let prepared=try await store.prepareProjectImport(archive);try await store.acceptProduction(prepared,applyPreferences:false);let importedSlot=store.slot
         store.deleteReport(try store.deletionRequest(for:importedSlot));let request=try store.trashRequest();store.clearTrash(request)
         XCTAssertNil(store.error);XCTAssertEqual(store.documents.count,1);XCTAssertTrue(store.deletedDocuments.isEmpty);XCTAssertTrue(FileManager.default.fileExists(atPath:original.path));XCTAssertFalse(FileManager.default.fileExists(atPath:store.root.appendingPathComponent("ProjectFiles/"+importedSlot).path))
     }
