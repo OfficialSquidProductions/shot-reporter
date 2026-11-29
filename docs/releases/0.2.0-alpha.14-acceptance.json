@@ -1,0 +1,169 @@
+{
+  "version": "0.2.0-alpha.14",
+  "build": 18,
+  "checkedAtUTC": "2026-11-29T04:28:19.954668+00:00",
+  "sourceCommit": "8331d59e5d28a6a806d24522db33025e2aa20847",
+  "archiveSHA256": "1b5d0fe7e5887c20cfb37ba8f3c0634e99c99b72baf258f7919a4cbc93183b88",
+  "developerIDSignedNotarizedStapled": true,
+  "publicAnonymousArchiveVerified": true,
+  "nativeSignedUpgrade": {
+    "passed": true,
+    "fromBuild": 17,
+    "toBuild": 18,
+    "authenticatedSignedStagingFeedAndPublicArchive": true,
+    "explicitSaveInstallAndAutomaticRelaunch": true,
+    "automaticRelaunch": true,
+    "installedBundleMatchesEveryNotarizedFileAndSymlink": true,
+    "localSchemaBefore": 4,
+    "localSchemaAfter": 5,
+    "allExistingDocumentColumnsAndCurrentPreviousAndProjectStateHashesUnchanged": true,
+    "deletionDatesTokensAndActiveSelectionUnchanged": true,
+    "managedFileDigestsUnchanged": 14,
+    "legacyReportsAssignedIndependentExplicitMembership": true,
+    "temporaryLaunchEnvironmentRestored": true,
+    "ownerDataUsed": false,
+    "installedSignedUIExplicitLegacyDayLinkAndOrderedTwoDayExport": true,
+    "installedSignedExportEveryPayloadDigestVerified": true,
+    "clearTrashConfirmationObservedAndCancelled": true,
+    "qaDeletedReportStillPresentAfterCancel": true,
+    "normalProductionFeedCheckWithoutStagingOverride": "Up to date on build18"
+  },
+  "productionFeedVerified": true,
+  "productionFeedSHA256": "8488d7e60943e517a94fdb7732bbd7aa34eae5d1bca3b4cb19c94cebcca83f9f",
+  "nativeNormalProductionFeedCheck": "PASS: installed build18 reports up to date with no staging feed argument",
+  "handoff": {
+    "result": "PASS",
+    "sourceCommit": "8331d59e5d28a6a806d24522db33025e2aa20847",
+    "archiveSchema": 3,
+    "localSchema": 5,
+    "legacyArchiveSchemas": [
+      1,
+      2
+    ],
+    "phoneSimulatorActualApplicationExport": {
+      "allResourceIDsNamesHashesSizesPreserved": true,
+      "archiveBytes": 36741675,
+      "currentAndPreviousBytesCompared": true,
+      "days": 2,
+      "entryPoint": "Store.prepareProjectExport",
+      "mediaBytes": 36700160,
+      "passed": true,
+      "platform": "iOS Simulator application",
+      "sharedContentDeduplicated": true,
+      "unrelatedEqualTitleExcluded": true
+    },
+    "macActualApplicationImportAndReExport": {
+      "allMediaAttachmentAndRecoveryBytesCompared": true,
+      "dayOrderAndIDsExact": true,
+      "days": 2,
+      "duplicateImportSeparate": true,
+      "eachDaySnapshotAndMetadataExact": true,
+      "entryPoints": [
+        "Store.prepareProjectImport",
+        "Store.acceptProduction",
+        "Store.prepareProjectExport"
+      ],
+      "existingReportUnchanged": true,
+      "incomingPreferenceSnapshotExactOnImport": true,
+      "newPackageMetadataExpected": true,
+      "passed": true,
+      "platform": "Mac application",
+      "preferencesUnchangedWithoutOptIn": true,
+      "productionIdentityPreserved": true,
+      "reexportCapturedMacPreferencesAndRetainedIncomingSnapshot": true,
+      "reviewedAppearanceDetailOptInVerified": true,
+      "updaterPreferenceNotApplied": true
+    },
+    "macUIImportAndExport": {
+      "passed": true,
+      "macUIImportAndExport": true,
+      "wholeIncomingArchiveSHA256": "efe6fd1b2d663d3dd970e335b7b8f14cb4c6d03e3d0ca113167ec315be0c3095",
+      "incomingArchiveBytes": 36741675,
+      "days": 2,
+      "orderedDayAndProductionIdentitiesPreserved": true,
+      "currentPreviousAndResourcesExact": true,
+      "allPayloadHashesVerified": true,
+      "incomingPreferencesPreservedOrRetainedAsSnapshot": true,
+      "packageIDsRegeneratedAsExpected": true,
+      "physicalPhoneOrAirDropVerified": false
+    },
+    "pdf": {
+      "pagesRenderedAndVisuallyInspected": 6,
+      "cameraMediaLensAndRecordingAndNotesColumnsReadable": true,
+      "lightMeterBlockReadable": true,
+      "continuationLayoutRegressionTestsPassed": true
+    },
+    "trash": {
+      "retentionDays": 14,
+      "exactExpiryBoundaryTestPassed": true,
+      "restoreCancelsCleanup": true,
+      "staleClearTrashConfirmationFailsClosed": true,
+      "expiredDayCleanupKeepsOtherDayAndSharedFiles": true,
+      "ownerTrashPurged": false
+    },
+    "tests": {
+      "swiftPassed": 100,
+      "packagingPassed": 26,
+      "forcedCrashPersistence": "PASS"
+    },
+    "gemini": {
+      "existingLocalNoCreditWrapperUsed": true,
+      "sanitizedSourceAndDiffsOnly": true,
+      "liveReportsScriptsCredentialsSent": false,
+      "reviewCount": 3,
+      "reviewedFindings": "Bounded ZIP directory validates count/size before metadata decoding; repeated snapshots intentionally counted per occurrence; prepared counts validated before day indexing; validated archive active-day invariant; empty local group rows harmless and not queried for membership."
+    },
+    "limits": [
+      "Instrumented disposable iPhone Simulator application invoked the actual Store export entry point; this does not prove physical iPhone UI or AirDrop",
+      "Mac UI importer/exporter exercised with synthetic data; exact report/current/previous bytes and all file payload digests compared",
+      "New package IDs/exporter metadata are expected on re-export; current device preferences captured while incoming snapshot bytes are retained",
+      "One explicitly linked production; Recently Deleted days excluded until restored",
+      "Only explicitly added files, bounded ZIP64 and available storage limits",
+      "Physical iPhone unavailable at device check; AirDrop not attempted or verified"
+    ]
+  },
+  "testflight": {
+    "version": "0.2.0",
+    "build": 18,
+    "checkedAtUTC": "2026-11-29T04:22:40.344065+00:00",
+    "appID": "6824581046",
+    "bundleID": "org.squidproductions.camerastats",
+    "group": "Owner Testing",
+    "groupID": "2ca17b08-8d2a-47a8-9525-c0982d82a941",
+    "testerCount": 1,
+    "macOS": {
+      "upload": "success",
+      "status": "Testing",
+      "buildID": "8246e2f1-e83b-4155-8f3d-9dc875edea03",
+      "whatToTestSaved": true,
+      "groupAssigned": true
+    },
+    "iOS": {
+      "upload": "success",
+      "status": "Testing",
+      "buildID": "d797cc75-b667-4f28-8df6-ba9ef1856d4f",
+      "supportsIPhoneAndIPad": true,
+      "whatToTestSaved": true,
+      "groupAssigned": true,
+      "universalIPhoneIPadArchiveVerified": true
+    },
+    "bothPlatformsTestingVerifiedInExistingGroup": true,
+    "externalTestersAdded": false,
+    "newListingsCreated": false,
+    "publicAppStoreSubmission": false,
+    "noDuplicateUpload": true,
+    "physicalPhoneInstallationVerified": false
+  },
+  "ownerData": {
+    "rootsChecked": 2,
+    "reportTrashSnapshotAndSelectionFingerprintsUnchanged": true,
+    "ownerInstalledAppNotReplaced": true,
+    "noOwnerTrashPurge": true
+  },
+  "limits": [
+    "Physical iPhone/iPad installation and AirDrop delivery were not tested",
+    "Both platforms verified Testing in the established Owner Testing group; this is not a public App Store submission",
+    "Only explicitly linked non-deleted production days and explicitly added files are included; schema and bounded storage limits are documented"
+  ],
+  "remainingReleaseBlockers": []
+}
